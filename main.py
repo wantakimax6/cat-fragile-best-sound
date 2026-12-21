@@ -14,6 +14,7 @@ object, and the cat is not even slightly sorry about it.
 """
 
 import os
+import unicodedata
 from pathlib import Path
 
 # The line is assembled from its three comic beats so each step is
@@ -50,6 +51,33 @@ def validate(line: str) -> None:
         raise ValueError("line must not contain control characters")
     if "  " in line:
         raise ValueError("line must not contain consecutive spaces")
+    # Stricter gate hygiene, checked per code point (len() above
+    # already counts code points, not UTF-8 bytes): the only
+    # whitespace allowed anywhere is the plain ASCII space, so a
+    # non-breaking space, tab substitute, or Unicode line/paragraph
+    # separator (U+2028/U+2029) smuggled in by an editor fails here
+    # instead of rendering as a phantom second line for the judge.
+    # Likewise reject every Unicode "Other" category character
+    # (control, format such as zero-width joiners or a BOM,
+    # surrogates, private-use, unassigned) — none of them can be
+    # part of a readable one-liner, and several would corrupt the
+    # byte stream the gate decodes.
+    for char in line:
+        if char.isspace() and char != " ":
+            raise ValueError(
+                f"line contains non-ASCII whitespace U+{ord(char):04X}"
+            )
+        if unicodedata.category(char).startswith("C"):
+            raise ValueError(
+                f"line contains invisible character U+{ord(char):04X} "
+                f"(category {unicodedata.category(char)})"
+            )
+    # Every space must separate two real words: splitting on the
+    # single-space joins must yield no empty token, which catches
+    # leading, trailing, and doubled spaces in one invariant even
+    # if the checks above are ever reordered.
+    if any(token == "" for token in line.split(" ")):
+        raise ValueError("line contains an empty word between spaces")
     # The excuse must be unmistakable on a first read and the beats
     # must land in comic order: the warning first, the translation
     # second, and the "best sound" payoff last, because the twist
@@ -101,18 +129,43 @@ def output_path() -> Path:
     return Path("/output/entry.txt")
 
 
+def write_entry(path: Path, line: str) -> None:
+    """Write the line atomically, then prove the file on disk is it.
+
+    The bytes go to a sibling temp file first and are moved into
+    place with os.replace, so a crash mid-write can never leave a
+    truncated entry.txt for the gate to judge. After the replace,
+    the file is read back and checked three ways: exact byte
+    equality with the UTF-8 encoding (which also proves there is
+    no trailing newline and no BOM), a strict UTF-8 decode, and a
+    full re-validation of the decoded text — the gate judges the
+    file, not our intention, so any surprise must fail here.
+    """
+    expected = line.encode("utf-8", errors="strict")
+    tmp_path = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp_path, "wb") as handle:
+            handle.write(expected)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    written = path.read_bytes()
+    if written != expected:
+        raise OSError(f"written entry does not match expected bytes: {path}")
+    if written.startswith(b"\xef\xbb\xbf") or written.endswith((b"\n", b"\r")):
+        raise OSError(f"written entry has a BOM or trailing newline: {path}")
+    validate(written.decode("utf-8", errors="strict"))
+
+
 def main() -> None:
     validate_beats()
     validate(LINE)
     path = output_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    expected = LINE.encode("utf-8")
-    path.write_bytes(expected)
-    # Read back and compare bytes: the gate judges the file, not our
-    # intention, so any truncation or encoding surprise must fail
-    # here rather than ship a different line.
-    if path.read_bytes() != expected:
-        raise OSError(f"written entry does not match expected bytes: {path}")
+    write_entry(path, LINE)
 
 
 if __name__ == "__main__":
