@@ -22,8 +22,8 @@ hears a product review — fragile things are exactly the ones worth
 knocking over, because they make the best sound on the way down.
 The warning did not fail to stop the cat, it is why the cat chose
 that object, and the cat is not sorry in the slightest. Checked
-against every published entry in the bounty at build time (79
-submissions enumerated by full paging, all 79 titles and the 3
+against every published entry in the bounty at build time (148
+submissions enumerated by full paging, all 148 titles and the 18
 readable entry texts checked): no exact match, and the key beats
 ("fragile", "best sound", "translates", "careful") appear in none
 of them — the field was crowded with sunbeam evictions, gravity
